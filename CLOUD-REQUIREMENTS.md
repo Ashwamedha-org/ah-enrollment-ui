@@ -1,5 +1,87 @@
 # Cloud Requirements — A&H Mass Rate-Quote Scalability PoC
 
+## 0. Entra ID SSO setup — React SPA (do this first)
+
+> **Prerequisite:** security groups (Part A) and the backend API registration `ah-api-dev`
+> (Part B) must exist first — see `ah-quote-service/CLOUD-REQUIREMENTS.md` or
+> `ah-policy-data-service/CLOUD-REQUIREMENTS.md`.
+>
+> App registrations live in the **Microsoft Entra ID tenant (Ashwamedha)**, not in any
+> management group, subscription, or resource group.
+
+### Part C — `ah-enrollment-ui-dev` (React SPA)
+
+**C1. Register**
+1. **Entra ID → App registrations → + New registration**
+2. Name `ah-enrollment-ui-dev` · **Single tenant**
+3. Redirect URI → platform **Single-page application (SPA)** → `http://localhost:5173`
+4. **Register** → copy the **Application (client) ID**
+
+**C2. Authentication** — the new **Authentication (Preview)** blade splits settings into 3 tabs
+(or click *"switch to the old experience"* for the classic single page):
+
+| Tab | Setting | Value |
+|---|---|---|
+| Redirect URI configuration | Platform / URI | **Single-page application** · `http://localhost:5173` (SPA platform = auth code + PKCE) |
+| Supported accounts | Account types | **This organizational directory only** (single tenant) |
+| Settings | Implicit grant → Access tokens | ☐ **unchecked** |
+| Settings | Implicit grant → ID tokens | ☐ **unchecked** |
+| Settings | Front-channel logout URL | empty (for now) |
+| Settings | Allow public client flows | **Disabled** |
+| Settings | App instance property lock | leave default |
+
+**Certificates & secrets:** leave **empty** — a SPA can never keep a secret; PKCE replaces it.
+
+**C3. API permissions**
+1. **API permissions → + Add a permission → APIs my organization uses** → `ah-api-dev`
+2. **Delegated permissions** → tick `Quote.Create`, `Quote.Read`, `Policy.Read`,
+   `Policy.Write`, `Claim.Read` → **Add permissions**
+3. **Grant admin consent for Ashwamedha → Yes** → every row shows green **Granted**
+
+> If `ah-api-dev` doesn't appear in the search, its *Expose an API* step (B2) isn't done yet.
+
+**C4. Pre-authorize the SPA on the API**
+1. Open **ah-api-dev → Expose an API → + Add a client application**
+2. Paste the **ah-enrollment-ui-dev client ID** → tick all scopes → **Add application**
+   (users won't see a consent prompt)
+
+### How the React app consumes it (MSAL)
+
+```js
+const msalConfig = {
+  auth: {
+    clientId: import.meta.env.VITE_SPA_CLIENT_ID,
+    authority: `https://login.microsoftonline.com/${import.meta.env.VITE_TENANT_ID}`,
+    redirectUri: "http://localhost:5173",
+  },
+  cache: { cacheLocation: "sessionStorage" }, // never localStorage
+};
+const apiScopes = [`api://${import.meta.env.VITE_API_CLIENT_ID}/Quote.Create`];
+// Call APIs with header:  Authorization: Bearer <access token>
+```
+
+### Checklist
+
+| Check | Where | Expected |
+|---|---|---|
+| SPA redirect | Authentication → Redirect URI configuration | SPA · `http://localhost:5173` |
+| Single tenant | Authentication → Supported accounts | this directory only |
+| No implicit flow | Authentication → Settings | both boxes unchecked |
+| Public client flows | Authentication → Settings | Disabled |
+| No secrets | Certificates & secrets | empty |
+| Consent | API permissions | all 5 scopes **Granted** |
+| Pre-authorized | ah-api-dev → Expose an API → Authorized client applications | SPA client ID listed |
+
+### Values to record (not secrets)
+
+```text
+VITE_TENANT_ID      = <Directory (tenant) ID>
+VITE_SPA_CLIENT_ID  = <ah-enrollment-ui-dev client ID>
+VITE_API_CLIENT_ID  = <ah-api-dev client ID>
+```
+
+---
+
 Shared Azure platform blueprint for all four repos:
 `ah-enrollment-ui` · `ah-quote-service` · `ah-policy-data-service` · `ah-db-migrations`.
 
